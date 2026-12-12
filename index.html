@@ -243,7 +243,8 @@ $('arch').onchange=async()=>{
   }catch(e){$('estadoGuardado').textContent='No pude leer ese archivo. Elegí una planilla descargada de la app.'}
   $('arch').value='';
 };
-$('cerrar')$('nuevo').onclick=()=>abrir();.onclick=()=>$('dlg').close();
+$('cerrar').onclick=()=>$('dlg').close();
+$('nuevo').onclick=()=>abrir();
 ['total','iva','pct','base','importe','tipo','estado'].forEach(k=>$(k).addEventListener('input',calcular));
 ['cliente','factura'].forEach(k=>$(k).addEventListener('change',()=>{
   const k2=clave(leer()),p=datos.find(c=>c.total&&k2&&clave(c)===k2);
