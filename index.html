@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mis cobranzas</title>
+<meta name="claude:search" content="Registro de cobranzas en efectivo y cheques para usar en el celular. Se anota cada cobro con su factura, se sigue el estado de los cheques, se ven totales y se descarga una planilla.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d6b5c">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#e9efec;--card:#fff;--ink:#14302b;--mute:#5b706b;--line:#c5d3ce;--acc:#0d6b5c;--accink:#fff;--warn:#a85a00;--bad:#b3261e;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1c19;--card:#182a26;--ink:#e4efeb;--mute:#93aaa4;--line:#2e4640;--acc:#5cc7b2;--accink:#06201b;--warn:#f0ab55;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1c19;--card:#182a26;--ink:#e4efeb;--mute:#93aaa4;--line:#2e4640;--acc:#5cc7b2;--accink:#06201b;--warn:#f0ab55;--bad:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px 14px 100px}
+h1,h2,.num{font-family:"Barlow Semi Condensed",Barlow,sans-serif;margin:0;font-variant-numeric:tabular-nums}
+h1{font-size:1.5rem}h2{font-size:1.3rem}
+.tot{background:var(--card);border-radius:14px;padding:14px;margin:12px 0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tot div:first-child{grid-column:1/-1;border-bottom:2px dashed var(--line);padding-bottom:10px}
+.tot .num{font-size:1.35rem}.tot div:first-child .num{font-size:2.3rem}
+small{color:var(--mute);display:block}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px;width:100%;min-width:0}
+button{cursor:pointer;font-weight:600}
+:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.pri{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+.row{display:flex;gap:8px;margin:8px 0}
+.item{display:flex;justify-content:space-between;gap:10px;text-align:left;margin-bottom:8px;font-weight:400}
+.item>span:first-child{min-width:0;overflow-wrap:anywhere}
+.item .num{font-size:1.2rem;white-space:nowrap;text-align:right}
+.tag{font-size:.85rem;color:var(--warn)}.tag.bad{color:var(--bad)}.tag.ok{color:var(--acc)}
+.fab{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));background:var(--bg)}
+.fab button{max-width:492px;display:block;margin:auto;font-size:1.1rem}
+dialog{background:var(--bg);color:var(--ink);border:0;border-radius:14px;width:min(500px,94vw);padding:16px;max-height:90%}
+dialog::backdrop{background:#0008}
+label{display:block;margin-top:10px;color:var(--mute);font-size:.9rem}
+[hidden]{display:none!important}
+#msg{color:var(--warn);min-height:1.2em}
+</style>
+</head>
+<body>
+<main>
+<h1>Mis cobranzas</h1>
+<small id="estadoGuardado">Cargando…</small>
+<div class="row"><select id="per" aria-label="Período"><option value="mes">Este mes</option><option value="hoy">Hoy</option><option value="todo">Todo</option></select>
+<select id="tipoF" aria-label="Forma de pago"><option value="">Efectivo y cheques</option><option value="efectivo">Solo efectivo</option><option value="cheque">Solo cheques</option><option value="cartera">Cheques en cartera</option></select></div>
+<div class="tot">
+<div><small>Total cobrado</small><span class="num" id="tT"></span></div>
+<div><small>Efectivo</small><span class="num" id="tE"></span></div>
+<div><small>Cheques</small><span class="num" id="tC"></span></div>
+</div>
+<small id="cartera"></small>
+<div class="row"><input id="q" type="search" placeholder="Buscar cliente o factura" aria-label="Buscar"></div>
+<div id="lista"></div>
+<button id="csv" hidden>Descargar copia (planilla)</button>
+<div class="row"><button id="imp">Importar planilla</button></div>
+<input id="arch" type="file" accept=".csv,text/csv,text/comma-separated-values" hidden>
+</main>
+<div class="fab"><button class="pri" id="nuevo" disabled>Anotar cobro</button></div>
+
+<dialog id="dlg">
+<h2 id="dt"></h2>
+<label>Cliente<input id="cliente" autocomplete="off"></label>
+<label>N.º de factura<input id="factura" autocomplete="off"></label>
+<label>Total de la factura, con IVA ($)<input id="total" inputmode="decimal" placeholder="0,00"></label>
+<label>IVA de la factura<select id="iva"><option value="21">21%</option><option value="10.5">10,5%</option><option value="27">27%</option><option value="0">Sin IVA</option></select></label>
+<div class="row"><label>Porcentaje a cobrar<input id="pct" inputmode="decimal"></label><label>Calculado sobre<select id="base"><option value="total">El total</option><option value="iva">El IVA</option><option value="neto">El neto sin IVA</option></select></label></div>
+<p id="calc" aria-live="polite"></p>
+<label>Importe cobrado ahora ($)<input id="importe" inputmode="decimal" placeholder="Vacío si todavía no cobraste"></label>
+<label>Fecha<input id="fecha" type="date"></label>
+<label>Forma de pago<select id="tipo"><option value="efectivo">Efectivo</option><option value="cheque">Cheque</option></select></label>
+<div id="ch">
+<label>Banco<input id="banco"></label>
+<label>N.º de cheque<input id="numero" inputmode="numeric"></label>
+<label>Fecha de pago del cheque<input id="vence" type="date"></label>
+<label>Estado<select id="estado"><option>En cartera</option><option>Depositado</option><option>Entregado a terceros</option><option>Acreditado</option><option>Rechazado</option></select></label>
+</div>
+<p id="msg" role="alert"></p>
+<div class="row"><button id="cerrar">Cancelar</button><button class="pri" id="guardar">Guardar cobro</button></div>
+<button id="borrar">Borrar cobro</button>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id), K='cobranzas-v1';
+const campos=['cliente','factura','total','iva','pct','base','importe','fecha','tipo','banco','numero','vence','estado'];
+const plata=n=>n.toLocaleString('es-AR',{style:'currency',currency:'ARS'});
+const hoy=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const dm=f=>f?f.split('-').reverse().join('/'):'';
+let datos=[], col=null, edit=null, descargas=null, confirmar=false;
+
+const clave=c=>c.factura?(c.cliente+'|'+c.factura).toLowerCase():null;
+function aCobrar(o){
+  const t=o.total||0,neto=t/(1+Number(o.iva||0)/100);
+  const b=o.base==='iva'?t-neto:o.base==='neto'?neto:t;
+  return Math.round(b*(o.pct||0))/100;
+}
+function falta(o,id){
+  const k=clave(o);
+  const otros=datos.filter(c=>c.id!==id&&k&&clave(c)===k);
+  const s=[...otros,o].filter(c=>c.tipo!=='cheque'||c.estado!=='Rechazado').reduce((s,c)=>s+Math.round((c.importe||0)*100),0);
+  return (Math.round(aCobrar(o)*100)-s)/100;
+}
+const textoFalta=f=>f>0?'Falta cobrar '+plata(f):f<0?'Cobrado de más '+plata(-f):'Factura saldada';
+function leer(){
+  const o={};campos.forEach(k=>o[k]=$(k).value.trim());
+  ['total','pct','importe'].forEach(k=>o[k]=monto(o[k]));
+  return o;
+}
+function calcular(){
+  const o=leer();
+  $('calc').textContent=o.total?`A cobrar de esta factura: ${plata(aCobrar(o))}. ${textoFalta(falta(o,edit&&edit.id))}.`:'';
+}
+function local(){try{return JSON.parse(localStorage.getItem(K))||[]}catch(e){return []}}
+
+function iniciar(){
+  datos=local();$('estadoGuardado').textContent='Guardado solo en este celular';$('nuevo').disabled=false;$('csv').hidden=false;pintar();
+  navigator.storage&&navigator.storage.persist&&navigator.storage.persist();
+  'serviceWorker' in navigator&&navigator.serviceWorker.register('sw.js');
+}
+
+function visibles(){
+  const p=$('per').value,t=$('tipoF').value,q=$('q').value.trim().toLowerCase(),h=hoy();
+  return datos.filter(c=>
+    (t==='cartera'?c.tipo==='cheque'&&c.estado==='En cartera':
+      (p==='todo'||(p==='hoy'?c.fecha===h:c.fecha.startsWith(h.slice(0,7))))&&(!t||c.tipo===t))
+    &&(c.cliente+' '+c.factura).toLowerCase().includes(q)
+  ).sort((a,b)=>t==='cartera'?(a.vence||'').localeCompare(b.vence||''):b.fecha.localeCompare(a.fecha));
+}
+
+function nodo(tag,txt,cls){const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;return e}
+
+function pintar(){
+  const v=visibles();
+  const suma=l=>l.reduce((s,c)=>s+Math.round(c.importe*100),0)/100;
+  const validos=v.filter(c=>c.estado!=='Rechazado'||c.tipo!=='cheque');
+  $('tT').textContent=plata(suma(validos));
+  $('tE').textContent=plata(suma(validos.filter(c=>c.tipo==='efectivo')));
+  $('tC').textContent=plata(suma(validos.filter(c=>c.tipo==='cheque')));
+  const car=datos.filter(c=>c.tipo==='cheque'&&c.estado==='En cartera');
+  $('cartera').textContent=`Cheques en cartera: ${car.length} por ${plata(suma(car))}`;
+  const L=$('lista');L.textContent='';
+  if(!v.length)L.append(nodo('p',datos.length?'No hay cobros con ese filtro. Probá con «Todo».':'Todavía no hay cobros. Tocá «Anotar cobro» para cargar el primero.'));
+  v.forEach(c=>{
+    const b=nodo('button','','item'),a=nodo('span',''),d=nodo('span','','num');
+    a.append(nodo('strong',c.cliente),nodo('small',`Factura ${c.factura||'s/n'}, ${dm(c.fecha)}`));
+    if(c.total)a.append(nodo('small',textoFalta(falta(c,c.id)),'tag'));
+    d.append(nodo('div',plata(c.importe)));
+    if(c.tipo==='cheque'){
+      a.append(nodo('small',[c.banco,c.numero&&'n.º '+c.numero,c.vence&&'pago '+dm(c.vence)].filter(Boolean).join(', ')));
+      const listo=c.estado==='En cartera'&&c.vence&&c.vence<=hoy();
+      d.append(nodo('div',listo?'Para depositar':c.estado,'tag'+(c.estado==='Rechazado'?' bad':c.estado==='Acreditado'?' ok':'')));
+    }else d.append(nodo('div',c.importe?'Efectivo':'Sin cobro','tag ok'));
+    b.append(a,d);b.onclick=()=>abrir(c);L.append(b);
+  });
+}
+
+function abrir(c){
+  edit=c||null;confirmar=false;
+  const base=c||{fecha:hoy(),tipo:'efectivo',estado:'En cartera'};
+  campos.forEach(k=>$(k).value=base[k]??'');
+  if(!$('iva').value)$('iva').value='21';
+  if(!$('base').value)$('base').value='total';
+  if(!$('pct').value)$('pct').value='100';
+  ['importe','total','pct'].forEach(k=>$(k).value=$(k).value.replace('.',','));
+  if($('importe').value==='0')$('importe').value='';
+  if($('total').value==='0')$('total').value='';
+  calcular();
+  $('dt').textContent=c?'Editar cobro':'Nuevo cobro';
+  $('msg').textContent='';$('borrar').hidden=!c;$('borrar').textContent='Borrar cobro';
+  $('ch').hidden=$('tipo').value!=='cheque';
+  $('dlg').showModal();
+}
+
+function monto(s){
+  s=s.replace(/[$\s]/g,'');
+  if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');
+  else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');
+  return /^\d+(\.\d+)?$/.test(s)?Math.round(s*100)/100:0;
+}
+
+async function escribir(id,obj){
+  if(col){const r=col.doc(id);await(obj?r.set(obj):r.delete());return}
+  const l=datos.filter(c=>c.id!==id);if(obj)l.push({...obj,id});
+  localStorage.setItem(K,JSON.stringify(l));datos=l;pintar();
+}
+
+async function aplicar(id,obj,extra=[]){
+  $('guardar').disabled=$('borrar').disabled=true;
+  try{await escribir(id,obj);for(const [i,r] of extra)await escribir(i,r);$('dlg').close()}
+  catch(e){$('msg').textContent='No se pudo guardar. Revisá la conexión y probá de nuevo.'}
+  $('guardar').disabled=$('borrar').disabled=false;
+}
+
+$('guardar').onclick=()=>{
+  const o=leer(),mal=k=>$(k).value.trim()&&!o[k];
+  if(!o.cliente||!o.fecha||(!o.importe&&!o.total)||(mal('importe')&&$('importe').value.trim()!=='0')||mal('total')){$('msg').textContent='Completá cliente, fecha y un importe válido (cobrado o total de la factura).';return}
+  const id=edit?edit.id:'c'+Date.now()+Math.random().toString(36).slice(2,6);
+  const k=clave(o);
+  const otros=o.total&&k?datos.filter(c=>c.id!==id&&clave(c)===k):[];
+  aplicar(id,o,otros.map(({id,...r})=>[id,{...r,total:o.total,iva:o.iva,pct:o.pct,base:o.base}]));
+};
+$('borrar').onclick=()=>{
+  if(!confirmar){confirmar=true;$('borrar').textContent='Tocá otra vez para borrar';return}
+  aplicar(edit.id,null);
+};
+$('csv').onclick=async()=>{
+  const q=x=>{let s=String(x??'');if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const n=x=>String(x).replace('.',',');
+  const filas=[['Cliente','Factura','Importe cobrado','Fecha','Forma','Banco','Cheque','Fecha de pago','Estado','Total factura','A cobrar','Falta','IVA','Porcentaje','Base'],
+    ...datos.map(c=>[c.cliente,c.factura,String(c.importe).replace('.',','),dm(c.fecha),c.tipo,...(c.tipo==='cheque'?[c.banco,c.numero,dm(c.vence),c.estado]:['','','','']),...(c.total?[n(c.total),n(aCobrar(c)),n(falta(c,c.id)),c.iva,n(c.pct),c.base]:['','','','','',''])])];
+  const l=document.createElement('a');
+  l.href=URL.createObjectURL(new Blob(['\ufeff'+filas.map(f=>f.map(q).join(';')).join('\r\n')],{type:'text/csv'}));
+  l.download='cobranzas-'+hoy()+'.csv';l.click();
+};
+function filasCSV(t){
+  const F=[];let f=[],v='',c=false;
+  t=t.replace(/^\ufeff/,'');
+  for(let i=0;i<t.length;i++){const x=t[i];
+    if(c){if(x==='"'){if(t[i+1]==='"'){v+='"';i++}else c=false}else v+=x}
+    else if(x==='"')c=true;else if(x===';'){f.push(v);v=''}
+    else if(x==='\n'){f.push(v);F.push(f);f=[];v=''}else if(x!=='\r')v+=x}
+  if(v||f.length){f.push(v);F.push(f)}
+  return F;
+}
+$('imp').onclick=()=>$('arch').click();
+$('arch').onchange=async()=>{
+  const file=$('arch').files[0];if(!file)return;
+  try{
+    const [cab,...F]=filasCSV(await file.text());
+    if(cab[0]!=='Cliente'||cab[2]!=='Importe cobrado')throw 0;
+    const iso=x=>x?x.split('/').reverse().join('-'):'';
+    const firma=c=>[c.cliente,c.factura,c.importe,c.fecha,c.tipo,c.numero||''].join('|');
+    const ya=new Set(datos.map(firma)),nuevos=[];
+    F.forEach((r,i)=>{
+      r=r.map(x=>x.replace(/^'(?=[=+\-@])/,''));
+      const o={cliente:r[0],factura:r[1],importe:monto(r[2]||''),fecha:iso(r[3]),tipo:r[4],banco:r[5],numero:r[6],vence:iso(r[7]),estado:r[8]||'En cartera',total:monto(r[9]||''),iva:r[12]||'21',pct:monto(r[13]||'')||100,base:r[14]||'total',id:'i'+Date.now()+'-'+i};
+      if(o.cliente&&o.fecha&&!ya.has(firma(o)))nuevos.push(o);
+    });
+    const todo=[...datos,...nuevos];localStorage.setItem(K,JSON.stringify(todo));datos=todo;pintar();
+    $('estadoGuardado').textContent='Cobros importados: '+nuevos.length;
+  }catch(e){$('estadoGuardado').textContent='No pude leer ese archivo. Elegí una planilla descargada de la app.'}
+  $('arch').value='';
+};
+$('cerrar').onclick=()=>$('dlg').close();
+['total','iva','pct','base','importe','tipo','estado'].forEach(k=>$(k).addEventListener('input',calcular));
+['cliente','factura'].forEach(k=>$(k).addEventListener('change',()=>{
+  const k2=clave(leer()),p=datos.find(c=>c.total&&k2&&clave(c)===k2);
+  if(p&&!$('total').value)['total','iva','pct','base'].forEach(f=>$(f).value=String(p[f]).replace(f==='iva'?'':'.',f==='iva'?'':','));
+  calcular();
+}));
+$('tipo').onchange=()=>$('ch').hidden=$('tipo').value!=='cheque';
+$('per').onchange=$('tipoF').onchange=$('q').oninput=pintar;
+pintar();iniciar();
+</script>
+</body>
+</html>
