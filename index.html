@@ -54,6 +54,7 @@ label{display:block;margin-top:10px;color:var(--mute);font-size:.9rem}
 <small id="cartera"></small>
 <div class="row"><input id="q" type="search" placeholder="Buscar cliente o factura" aria-label="Buscar"></div>
 <div id="lista"></div>
+<div class="row"><button id="vercli">Clientes</button></div>
 <button id="csv" hidden>Descargar copia (planilla)</button>
 <div class="row"><button id="imp">Importar planilla</button></div>
 <input id="arch" type="file" accept=".csv,text/csv,text/comma-separated-values" hidden>
@@ -62,7 +63,9 @@ label{display:block;margin-top:10px;color:var(--mute);font-size:.9rem}
 
 <dialog id="dlg">
 <h2 id="dt"></h2>
-<label>Cliente<input id="cliente" autocomplete="off"></label>
+<div class="row"><button type="button" id="foto">Leer QR de una foto de la factura</button></div><input id="img" type="file" accept="image/*" hidden><p id="qrmsg" role="status"></p>
+<label>Cliente<input id="cliente" autocomplete="off" list="nombres"></label><datalist id="nombres"></datalist>
+<label>CUIT del cliente<input id="cuit" inputmode="numeric"></label>
 <label>N.º de factura<input id="factura" autocomplete="off"></label>
 <label>Total de la factura, con IVA ($)<input id="total" inputmode="decimal" placeholder="0,00"></label>
 <label>IVA de la factura<select id="iva"><option value="21">21%</option><option value="10.5">10,5%</option><option value="27">27%</option><option value="0">Sin IVA</option></select></label>
@@ -76,15 +79,26 @@ label{display:block;margin-top:10px;color:var(--mute);font-size:.9rem}
 <label>N.º de cheque<input id="numero" inputmode="numeric"></label>
 <label>Fecha de pago del cheque<input id="vence" type="date"></label>
 <label>Estado<select id="estado"><option>En cartera</option><option>Depositado</option><option>Entregado a terceros</option><option>Acreditado</option><option>Rechazado</option></select></label>
+<div id="mas"></div>
+<div class="row"><button type="button" id="otro">+ Agregar otro cheque</button></div>
 </div>
 <p id="msg" role="alert"></p>
 <div class="row"><button id="cerrar">Cancelar</button><button class="pri" id="guardar">Guardar cobro</button></div>
 <button id="borrar">Borrar cobro</button>
 </dialog>
 
+<dialog id="dcli">
+<h2>Clientes</h2>
+<label>Nombre<input id="cn"></label><label>CUIT<input id="cc" inputmode="numeric"></label><label>Teléfono<input id="ct" type="tel"></label>
+<p id="cmsg" role="alert"></p>
+<div class="row"><button id="cnuevo">Limpiar</button><button class="pri" id="cguardar">Guardar cliente</button></div>
+<button id="cborrar" hidden>Borrar cliente</button>
+<div id="clista" style="margin-top:12px"></div>
+<button id="ccerrar">Cerrar</button>
+</dialog>
 <script>
 const $=id=>document.getElementById(id), K='cobranzas-v1';
-const campos=['cliente','factura','total','iva','pct','base','importe','fecha','tipo','banco','numero','vence','estado'];
+const campos=['cuit','cliente','factura','total','iva','pct','base','importe','fecha','tipo','banco','numero','vence','estado'];
 const plata=n=>n.toLocaleString('es-AR',{style:'currency',currency:'ARS'});
 const hoy=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const dm=f=>f?f.split('-').reverse().join('/'):'';
@@ -108,8 +122,21 @@ function leer(){
   ['total','pct','importe'].forEach(k=>o[k]=monto(o[k]));
   return o;
 }
+const extras=()=>$('tipo').value!=='cheque'?[]:[...$('mas').children].map(d=>{
+  const v=k=>d.querySelector('[data-k='+k+']').value.trim();
+  return {banco:v('banco'),numero:v('numero'),vence:v('vence'),importe:monto(v('importe'))};
+});
+function otroCheque(){
+  const d=document.createElement('fieldset');
+  d.style.cssText='border:1px solid var(--line);border-radius:10px;margin:10px 0 0;min-width:0';
+  d.innerHTML='<legend>Otro cheque</legend><label>Importe ($)<input data-k="importe" inputmode="decimal"></label><label>Banco<input data-k="banco"></label><label>N.º de cheque<input data-k="numero" inputmode="numeric"></label><label>Fecha de pago<input data-k="vence" type="date"></label><div class="row"><button type="button">Quitar este cheque</button></div>';
+  d.querySelector('[data-k=banco]').value=$('banco').value;
+  d.querySelector('button').onclick=()=>{d.remove();calcular()};
+  $('mas').append(d);
+}
 function calcular(){
   const o=leer();
+  o.importe+=extras().reduce((s,x)=>s+x.importe,0);
   $('calc').textContent=o.total?`A cobrar de esta factura: ${plata(aCobrar(o))}. ${textoFalta(falta(o,edit&&edit.id))}.`:'';
 }
 function local(){try{return JSON.parse(localStorage.getItem(K))||[]}catch(e){return []}}
@@ -157,7 +184,7 @@ function pintar(){
 }
 
 function abrir(c){
-  edit=c||null;confirmar=false;
+  edit=c||null;confirmar=false;$('qrmsg').textContent='';nombres();$('mas').textContent='';
   const base=c||{fecha:hoy(),tipo:'efectivo',estado:'En cartera'};
   campos.forEach(k=>$(k).value=base[k]??'');
   if(!$('iva').value)$('iva').value='21';
@@ -199,7 +226,11 @@ $('guardar').onclick=()=>{
   const id=edit?edit.id:'c'+Date.now()+Math.random().toString(36).slice(2,6);
   const k=clave(o);
   const otros=o.total&&k?datos.filter(c=>c.id!==id&&clave(c)===k):[];
-  aplicar(id,o,otros.map(({id,...r})=>[id,{...r,total:o.total,iva:o.iva,pct:o.pct,base:o.base}]));
+  const ex=extras();
+  if(ex.length&&(!o.importe||ex.some(x=>!x.importe))){$('msg').textContent='Poné el importe de cada cheque o quitá el que sobra.';return}
+  if(ex.length&&o.total&&!k){$('msg').textContent='Poné el número de factura para sumar los cheques.';return}
+  guardarCli(o.cliente,o.cuit);
+  aplicar(id,o,[...otros.map(({id,...r})=>[id,{...r,total:o.total,iva:o.iva,pct:o.pct,base:o.base}]),...ex.map((x,i)=>[id+'-'+Date.now()+i,{...o,...x}])]);
 };
 $('borrar').onclick=()=>{
   if(!confirmar){confirmar=true;$('borrar').textContent='Tocá otra vez para borrar';return}
@@ -208,8 +239,8 @@ $('borrar').onclick=()=>{
 $('csv').onclick=async()=>{
   const q=x=>{let s=String(x??'');if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
   const n=x=>String(x).replace('.',',');
-  const filas=[['Cliente','Factura','Importe cobrado','Fecha','Forma','Banco','Cheque','Fecha de pago','Estado','Total factura','A cobrar','Falta','IVA','Porcentaje','Base'],
-    ...datos.map(c=>[c.cliente,c.factura,String(c.importe).replace('.',','),dm(c.fecha),c.tipo,...(c.tipo==='cheque'?[c.banco,c.numero,dm(c.vence),c.estado]:['','','','']),...(c.total?[n(c.total),n(aCobrar(c)),n(falta(c,c.id)),c.iva,n(c.pct),c.base]:['','','','','',''])])];
+  const filas=[['Cliente','Factura','Importe cobrado','Fecha','Forma','Banco','Cheque','Fecha de pago','Estado','Total factura','A cobrar','Falta','IVA','Porcentaje','Base','CUIT','Teléfono'],
+    ...datos.map(c=>[c.cliente,c.factura,String(c.importe).replace('.',','),dm(c.fecha),c.tipo,...(c.tipo==='cheque'?[c.banco,c.numero,dm(c.vence),c.estado]:['','','','']),...(c.total?[n(c.total),n(aCobrar(c)),n(falta(c,c.id)),c.iva,n(c.pct),c.base]:['','','','','','']),c.cuit||(cli(c.cliente)||{}).cuit||'',(cli(c.cliente)||{}).tel||''])];
   const l=document.createElement('a');
   l.href=URL.createObjectURL(new Blob(['\ufeff'+filas.map(f=>f.map(q).join(';')).join('\r\n')],{type:'text/csv'}));
   l.download='cobranzas-'+hoy()+'.csv';l.click();
@@ -235,7 +266,8 @@ $('arch').onchange=async()=>{
     const ya=new Set(datos.map(firma)),nuevos=[];
     F.forEach((r,i)=>{
       r=r.map(x=>x.replace(/^'(?=[=+\-@])/,''));
-      const o={cliente:r[0],factura:r[1],importe:monto(r[2]||''),fecha:iso(r[3]),tipo:r[4],banco:r[5],numero:r[6],vence:iso(r[7]),estado:r[8]||'En cartera',total:monto(r[9]||''),iva:r[12]||'21',pct:monto(r[13]||'')||100,base:r[14]||'total',id:'i'+Date.now()+'-'+i};
+      const o={cliente:r[0],factura:r[1],importe:monto(r[2]||''),fecha:iso(r[3]),tipo:r[4],banco:r[5],numero:r[6],vence:iso(r[7]),estado:r[8]||'En cartera',total:monto(r[9]||''),iva:r[12]||'21',pct:monto(r[13]||'')||100,base:r[14]||'total',cuit:r[15]||'',id:'i'+Date.now()+'-'+i};
+      if(o.cliente)guardarCli(o.cliente,o.cuit,r[16]);
       if(o.cliente&&o.fecha&&!ya.has(firma(o)))nuevos.push(o);
     });
     const todo=[...datos,...nuevos];localStorage.setItem(K,JSON.stringify(todo));datos=todo;pintar();
@@ -245,6 +277,8 @@ $('arch').onchange=async()=>{
 };
 $('cerrar').onclick=()=>$('dlg').close();
 $('nuevo').onclick=()=>abrir();
+$('otro').onclick=otroCheque;
+$('mas').oninput=calcular;
 ['total','iva','pct','base','importe','tipo','estado'].forEach(k=>$(k).addEventListener('input',calcular));
 ['cliente','factura'].forEach(k=>$(k).addEventListener('change',()=>{
   const k2=clave(leer()),p=datos.find(c=>c.total&&k2&&clave(c)===k2);
@@ -253,6 +287,72 @@ $('nuevo').onclick=()=>abrir();
 }));
 $('tipo').onchange=()=>$('ch').hidden=$('tipo').value!=='cheque';
 $('per').onchange=$('tipoF').onchange=$('q').oninput=pintar;
+const KC='clientes-v1';
+let clientes=[],cedit=null,cconf=false;
+try{clientes=JSON.parse(localStorage.getItem(KC))||[]}catch(e){}
+const igual=(a,b)=>a.trim().toLowerCase()===b.trim().toLowerCase();
+const cli=n=>clientes.find(c=>igual(c.nombre,n));
+const digitos=x=>String(x||'').replace(/\D/g,'');
+const grabarCli=()=>localStorage.setItem(KC,JSON.stringify(clientes));
+function guardarCli(nombre,cuit,tel){
+  let c=cli(nombre);
+  if(!c){c={nombre,cuit:'',tel:''};clientes.push(c)}
+  if(cuit)c.cuit=cuit;
+  if(tel)c.tel=tel;
+  grabarCli();
+}
+function nombres(){$('nombres').replaceChildren(...clientes.map(c=>{const o=document.createElement('option');o.value=c.nombre;return o}))}
+function listaCli(){
+  $('clista').replaceChildren(...[...clientes].sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(c=>{
+    const b=nodo('button','','item'),a=nodo('span','');
+    a.append(nodo('strong',c.nombre),nodo('small',[c.cuit&&'CUIT '+c.cuit,c.tel].filter(Boolean).join(', ')));
+    b.append(a);b.onclick=()=>fichaCli(c);return b;
+  }));
+}
+function fichaCli(c){
+  cedit=c||null;cconf=false;
+  $('cn').value=c?c.nombre:'';$('cc').value=c?c.cuit:'';$('ct').value=c?c.tel:'';
+  $('cn').readOnly=!!c;$('cborrar').hidden=!c;$('cborrar').textContent='Borrar cliente';$('cmsg').textContent='';
+}
+$('vercli').onclick=()=>{fichaCli();listaCli();$('dcli').showModal()};
+$('cnuevo').onclick=()=>fichaCli();
+$('ccerrar').onclick=()=>$('dcli').close();
+$('cguardar').onclick=()=>{
+  const n=$('cn').value.trim();
+  if(!n){$('cmsg').textContent='Poné el nombre.';return}
+  guardarCli(n);const c=cli(n);c.cuit=$('cc').value.trim();c.tel=$('ct').value.trim();grabarCli();
+  fichaCli();listaCli();
+};
+$('cborrar').onclick=()=>{
+  if(!cconf){cconf=true;$('cborrar').textContent='Tocá otra vez para borrar';return}
+  clientes=clientes.filter(c=>c!==cedit);grabarCli();fichaCli();listaCli();
+};
+$('cliente').addEventListener('change',()=>{const c=cli($('cliente').value);if(c&&c.cuit)$('cuit').value=c.cuit});
+function usarQR(texto){
+  const p=new URL(texto).searchParams.get('p');
+  const d=JSON.parse(atob(p.replace(/ /g,'+').replace(/-/g,'+').replace(/_/g,'/')));
+  if(!d.nroCmp||!d.importe)throw 0;
+  if(d.moneda&&d.moneda!=='PES')throw 0;
+  $('factura').value=String(d.ptoVta).padStart(5,'0')+'-'+String(d.nroCmp).padStart(8,'0');
+  $('total').value=String(d.importe).replace('.',',');
+  const doc=digitos(d.nroDocRec),c=doc&&clientes.find(c=>digitos(c.cuit)===doc);
+  $('cuit').value=doc&&doc!=='0'?doc:'';
+  $('cliente').value=c?c.nombre:'';
+  calcular();
+  $('qrmsg').textContent='Datos leídos (factura del '+dm(d.fecha)+'). Revisalos'+(c?'.':' y escribí el nombre del cliente.');
+}
+$('foto').onclick=()=>$('img').click();
+$('img').onchange=async()=>{
+  const f=$('img').files[0];if(!f)return;
+  $('qrmsg').textContent='Leyendo…';
+  try{
+    if(!('BarcodeDetector' in window)){$('qrmsg').textContent='Este celular no permite leer QR desde la app. Cargá los datos a mano.';return}
+    const r=await new BarcodeDetector({formats:['qr_code']}).detect(await createImageBitmap(f));
+    usarQR(r[0].rawValue);
+  }catch(e){$('qrmsg').textContent='No pude leer el QR. Sacá la foto más cerca, con buena luz y sin reflejos.'}
+  $('img').value='';
+};
+datos.concat(local()).forEach(c=>{if(c.cliente&&!cli(c.cliente))guardarCli(c.cliente,c.cuit)});
 pintar();iniciar();
 </script>
 </body>
